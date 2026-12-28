@@ -109,7 +109,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 10
     environment:
-      xcode: 26.2
+      xcode: 27.2
     scripts:
       - name: Inspect SDK and compile Foundation imports
         script: |
@@ -162,6 +162,6 @@ workflows:
           printf '#!/bin/sh\nexit 0\n' > /tmp/fakebin/make
           chmod +x /tmp/fakebin/make
           set +e
-          PATH="/tmp/fakebin:$PATH" xcodebuild -project Henge/ios/Henge.xcodeproj -scheme Henge -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath /tmp/HengeDerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > /tmp/xcode-compile.log 2>&1
+          PATH="/tmp/fakebin:$PATH" xcodebuild -project Henge/ios/Henge.xcodeproj -scheme Henge -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath /tmp/HengeDerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CLANG_ENABLE_EXPLICIT_MODULES=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO build > /tmp/xcode-compile.log 2>&1
           echo "xcode_compile_status=$?"
           grep -E 'NSURLHandle|error:|BUILD' /tmp/xcode-compile.log | sort -u | head -50
