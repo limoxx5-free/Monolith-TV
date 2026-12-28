@@ -40,11 +40,13 @@ export HENGE_IPA_OUT="$BUILD_DIR/Monolith-TV.ipa"
 export MONOLITH_REQUIRE_TV_RESOURCES=1
 mkdir -p "$BUILD_DIR/shim/Foundation"
 printf '#pragma once\n' > "$BUILD_DIR/shim/Foundation/NSURLHandle.h"
+export BUILD_DIR
 python3 - <<'PYEOF'
-import pathlib
+import pathlib, os
+build_dir=os.environ['BUILD_DIR']
 p=pathlib.Path('ios/scripts/package_ipa.sh')
 s=p.read_text()
-s=s.replace("CODE_SIGNING_ALLOWED=NO", "CLANG_ENABLE_EXPLICIT_MODULES=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO SUPPORTS_MACCATALYST=NO HEADER_SEARCH_PATHS='$(inherited) $BUILD_DIR/shim' OTHER_CFLAGS='$(inherited) -I$BUILD_DIR/shim' OTHER_SWIFT_FLAGS='$(inherited) -Xcc -I$BUILD_DIR/shim' CODE_SIGNING_ALLOWED=NO")
+s=s.replace("CODE_SIGNING_ALLOWED=NO", f"ENABLE_EXPLICIT_MODULES=NO CLANG_ENABLE_EXPLICIT_MODULES=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO SUPPORTS_MACCATALYST=NO HEADER_SEARCH_PATHS='$(inherited) {build_dir}/shim' OTHER_CFLAGS='$(inherited) -I{build_dir}/shim' OTHER_SWIFT_FLAGS='$(inherited) -Xcc -I{build_dir}/shim' CODE_SIGNING_ALLOWED=NO")
 s=s.replace('grep -E "error:|BUILD" "$DD.buildlog" | sort -u', 'grep -E "error:|BUILD" "$DD.buildlog" | sort -u; tail -n 120 "$DD.buildlog"')
 p.write_text(s)
 PYEOF
