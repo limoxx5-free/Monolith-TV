@@ -153,8 +153,9 @@ workflows:
           echo "--- real Xcode compile test (link may fail on missing prebuilt libs) ---"
           mkdir -p Henge/build Henge/ios/deps/StikJIT.xcframework/ios-arm64/StikJIT.framework
           touch Henge/build/henge-agent.gz Henge/build/tl-samples.dmg
-          plutil -create xml1 Henge/ios/deps/StikJIT.xcframework/Info.plist
-          plutil -create xml1 Henge/ios/deps/StikJIT.xcframework/ios-arm64/StikJIT.framework/Info.plist
+          rm -rf /tmp/Husk Henge/ios/deps/StikJIT.xcframework
+          git clone --depth 1 https://github.com/Leviidev/Husk.git /tmp/Husk
+          ditto /tmp/Husk/src/app/Frameworks/StikJIT.xcframework Henge/ios/deps/StikJIT.xcframework
           printf '#!/bin/sh\nexit 0\n' > Henge/tools/build_ios_restore.sh
           chmod +x Henge/tools/build_ios_restore.sh
           mkdir -p /tmp/fakebin
