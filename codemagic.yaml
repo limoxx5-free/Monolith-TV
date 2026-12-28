@@ -147,4 +147,6 @@ workflows:
           echo "--- generated Xcode settings ---"
           brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
           (cd Henge/ios && xcodegen generate)
-          xcodebuild -project Henge/ios/Henge.xcodeproj -target Henge -configuration Release -sdk iphoneos -showBuildSettings | grep -E 'SUPPORTS_MACCATALYST|DERIVE_MACCATALYST|SDKROOT|IPHONEOS_DEPLOYMENT_TARGET|TARGETED_DEVICE_FAMILY|CLANG_ENABLE_MODULES|CLANG_ENABLE_EXPLICIT_MODULES|SWIFT_ENABLE_EXPLICIT_MODULES|GCC_PREPROCESSOR_DEFINITIONS|OTHER_CFLAGS|OTHER_CPLUSPLUSFLAGS' | sort -u
+          xcodebuild -project Henge/ios/Henge.xcodeproj -target Henge -configuration Release -sdk iphoneos -showBuildSettings | grep -E 'SUPPORTS_MACCATALYST|DERIVE_MACCATALYST|SDKROOT|IPHONEOS_DEPLOYMENT_TARGET|TARGETED_DEVICE_FAMILY|CLANG_ENABLE_MODULES|CLANG_ENABLE_EXPLICIT_MODULES|SWIFT_ENABLE_EXPLICIT_MODULES|GCC_PREPROCESSOR_DEFINITIONS|OTHER_CFLAGS|OTHER_CPLUSPLUSFLAGS|EFFECTIVE_PLATFORM_NAME|LLVM_TARGET_TRIPLE|SWIFT_TARGET_TRIPLE|PLATFORM_NAME|SDK_VARIANT|IS_MACCATALYST' | sort -u
+          echo "--- xcodebuild dry-run compile command ---"
+          xcodebuild -project Henge/ios/Henge.xcodeproj -scheme Henge -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -dry-run build 2>&1 | grep -A2 -B2 'henge-tl-app' | head -80 || true
