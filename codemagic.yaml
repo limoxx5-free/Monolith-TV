@@ -141,3 +141,10 @@ workflows:
             -IHenge/core -IHenge/host -IHenge/devices -IHenge/ios/Henge/Native \
             -fsyntax-only Henge/ios/Henge/Native/henge-tl-app.m
           echo "henge_status=$?"
+          echo "--- henge-tl-app.m ARC syntax only ---"
+          xcrun --sdk iphoneos clang -target arm64-apple-ios18.0 -isysroot "$SDK" -fmodules -fobjc-arc             -IHenge/core -IHenge/host -IHenge/devices -IHenge/ios/Henge/Native             -fsyntax-only Henge/ios/Henge/Native/henge-tl-app.m
+          echo "henge_arc_status=$?"
+          echo "--- generated Xcode settings ---"
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          (cd Henge/ios && xcodegen generate)
+          xcodebuild -project Henge/ios/Henge.xcodeproj -target Henge -configuration Release -sdk iphoneos -showBuildSettings | grep -E 'SUPPORTS_MACCATALYST|DERIVE_MACCATALYST|SDKROOT|IPHONEOS_DEPLOYMENT_TARGET|TARGETED_DEVICE_FAMILY|CLANG_ENABLE_MODULES|CLANG_ENABLE_EXPLICIT_MODULES|SWIFT_ENABLE_EXPLICIT_MODULES|GCC_PREPROCESSOR_DEFINITIONS|OTHER_CFLAGS|OTHER_CPLUSPLUSFLAGS' | sort -u
