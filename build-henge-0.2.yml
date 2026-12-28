@@ -1,0 +1,189 @@
+# .github/workflows/build-henge.yml
+#
+# Builds a Monolith-TV.ipa from your fork's main branch on a GitHub-hosted macOS
+# runner, no Mac needed. Free on a PUBLIC repo: public repos get unlimited
+# minutes on hosted runners, including macOS. On a private repo, macOS minutes
+# bill at 10x, so the free tier's ~2000 min/month is only ~200 macOS minutes.
+#
+# The IPA comes out unsigned with ad-hoc signing (package_ipa.sh's normal
+# output). SideStore/AltStore re-signs it with your certificate on install
+# and keeps the entitlements it can; increased-memory-limit only survives if
+# your certificate carries it, and Henge falls back to file-backed guest RAM
+# without it.
+
+name: Build Monolith TV IPA
+
+# Manual only (Actions tab > Build Monolith TV IPA > Run workflow): pushes to main don't build an IPA.
+on:
+  workflow_dispatch:
+    inputs:
+      xcode_version:
+        description: Xcode version (Apple Silicon standard runner)
+        required: true
+        type: choice
+        default: "27.2"
+        options:
+          - "27.1"
+          - "27.2"
+
+permissions:
+  contents: read
+
+env:
+  VPHONE_RESOURCES: ${{ github.workspace }}/vphone/.build/XcodeBundle/Build/Products/Debug/VPhone.bundle/Contents/Resources
+  HUSK: ${{ github.workspace }}/Husk
+  # The Makefile takes its slirp headers from IOS_DEPS, not HUSK:
+  #   IOS_DEPS ?= $(HOME)/Documents/Coding/Husk/build/ios-arm64/sysroot
+  # (HUSK is only read by ios/scripts/fetch_deps.sh.)
+  IOS_DEPS: ${{ github.workspace }}/Husk/build/ios-arm64/sysroot
+
+jobs:
+  build:
+    # Xcode 27 image (arm64, GA since Oct 2026). Plain `xcode-27` is a standard
+    # runner, so it's free on public repos; `xcode-27-xlarge` is a paid larger
+    # runner. Table: https://github.com/actions/runner-images#available-images
+    runs-on: xcode-27
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          path: repo
+
+      - name: Extract Monolith-TV 0.2 source
+        run: |
+          unzip -q repo/Monolith-TV-0.2-xcode27-source.zip
+          mv Monolith-TV Henge
+
+      - name: Select Xcode 27.1 or 27.2
+        env:
+          REQUESTED_XCODE: ${{ inputs.xcode_version }}
+        run: |
+          set -euo pipefail
+          case "$REQUESTED_XCODE" in
+            27.1|27.2) ;;
+            *) echo "Unsupported Xcode version" >&2; exit 1 ;;
+          esac
+          developer="/Applications/Xcode_$REQUESTED_XCODE.app/Contents/Developer"
+          test -d "$developer" || { echo "Selected Xcode not installed on this runner: $developer" >&2; ls -d /Applications/Xcode*.app; exit 1; }
+          echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$developer" xcodebuild -version
+          DEVELOPER_DIR="$developer" xcrun --sdk iphoneos --show-sdk-path
+          DEVELOPER_DIR="$developer" xcrun --sdk macosx --show-sdk-path
+
+      - name: Reproduce and test SDK isolation before long builds
+        working-directory: Henge
+        run: |
+          python3 tests/test_apple_sdk_isolation.py
+          bash tools/check_apple_sdks.sh
+
+      - name: Build macOS guest samples with macOS SDK
+        working-directory: Henge
+        run: |
+          tools/clean-apple-build-env.sh make build/henge-agent.gz build/tl-samples.dmg
+
+      # fetch_deps.sh copies prebuilt pieces out of a BUILT Husk checkout:
+      # StikJIT.xcframework (vendored in Husk's repo, comes with checkout),
+      # libhusk_rppairing.a (scripts/build_rppairing_ios.sh) and the
+      # libslirp/glib/intl/pcre2 static libs (scripts/build_ios.sh).
+      - name: Check out Husk
+        uses: actions/checkout@v4
+        with:
+          repository: Leviidev/Husk
+          path: Husk
+
+      - name: Check out VPhone matching vendored patcher
+        uses: actions/checkout@v4
+        with:
+          repository: Lakr233/vphone-cli
+          ref: d1c36fa89e09edab046482b6e88241f1f7288099
+          path: vphone
+
+      - name: Run Apple TV install-profile tests
+        working-directory: Henge
+        run: |
+          swiftc ios/Henge/TVOSInstallProfile.swift tests/test_tvos_install_profile.swift -o "$RUNNER_TEMP/tvos-profile-test"
+          "$RUNNER_TEMP/tvos-profile-test"
+          python3 tests/test_tvos_source.py
+
+      - name: Build matching VPhone guest resources
+        working-directory: vphone
+        env:
+          SWIFT_JOBS: "4"
+        run: |
+          set -o pipefail
+          mkdir -p .build
+          "$GITHUB_WORKSPACE/Henge/tools/clean-apple-build-env.sh" xcodebuild -workspace VPhone.xcworkspace -scheme VPhone -configuration Debug -sdk macosx \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/XcodeBundle -jobs 4 build \
+            2>&1 | tee .build/tv-resource-build.log
+          zsh VPhoneExecutable/VPhoneVirtualization/Build/ValidateBundle.sh .build/XcodeBundle/Build/Products/Debug/VPhone.bundle
+
+      - name: Cache Husk's sources and prebuilt iOS pieces
+        uses: actions/cache@v4
+        with:
+          path: |
+            Husk/third_party/build
+            Husk/build
+          key: husk-ios-arm64-xcode-${{ inputs.xcode_version }}-${{ hashFiles('Husk/scripts/build_ios.sh', 'Husk/scripts/fetch_sources.sh') }}
+
+      - name: Install build tools
+        run: |
+          set -euxo pipefail
+          brew install xcodegen meson ninja pkg-config cmake
+          # Runner images ship rustup; add the iOS target if it's missing.
+          rustup target add aarch64-apple-ios || {
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+            rustup target add aarch64-apple-ios
+          }
+
+      # build_ios.sh builds from third_party/build/<name>; the sources are
+      # fetched by fetch_sources.sh, which Husk's own ci_build.sh runs first.
+      - name: Fetch Husk's third-party sources
+        working-directory: Husk
+        run: bash scripts/fetch_sources.sh
+
+      # Henge only needs these three sysroot pieces: libffi (a glib dep),
+      # glib (whose meson subprojects also produce libpcre2-8 and libintl),
+      # and libslirp (the guest network). Skip Husk's pixman/libucontext/qemu
+      # stages entirely: that's the Android emulator, minutes instead of an
+      # hour-plus.
+      - name: Build the iOS libraries Henge needs
+        working-directory: Husk
+        run: bash scripts/build_ios.sh libffi glib libslirp
+
+      - name: Build Husk's on-device pairing library
+        working-directory: Husk
+        run: bash scripts/build_rppairing_ios.sh
+
+      - name: Copy prebuilt deps into Henge
+        working-directory: Henge
+        run: zsh ios/scripts/fetch_deps.sh
+
+      # package_ipa.sh prepares the native iOS libraries and macOS guest samples
+      # in isolated SDK environments before running the iPhoneOS app build.
+      - name: Package Monolith-TV.ipa (with guest resources)
+        working-directory: Henge
+        env:
+          HENGE_IPA_OUT: ${{ runner.temp }}/Monolith-TV.ipa
+          MONOLITH_REQUIRE_TV_RESOURCES: "1"
+        run: zsh ios/scripts/package_ipa.sh
+
+      - name: Upload Monolith-TV.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Monolith-TV-ipa-${{ github.sha }}
+          path: ${{ runner.temp }}/Monolith-TV.ipa
+          if-no-files-found: error
+
+
+      - name: Upload diagnostics if build failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Monolith-TV-build-logs-${{ github.sha }}
+          path: |
+            Henge/ios/build/DerivedData.buildlog
+            vphone/.build/tv-resource-build.log
+            Henge/build/ios/restore/libtool.log
+          if-no-files-found: ignore
