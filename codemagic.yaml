@@ -4,7 +4,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
-      xcode: latest
+      xcode: 27.2
       vars:
         SWIFT_JOBS: "4"
     cache:
@@ -101,6 +101,17 @@ workflows:
           export HENGE_IPA_OUT="$CM_BUILD_DIR/Monolith-TV.ipa"
           export MONOLITH_REQUIRE_TV_RESOURCES="1"
           cd Henge
+          python3 - <<'PYEOF'
+          from pathlib import Path
+          p = Path('ios/scripts/package_ipa.sh')
+          s = p.read_text()
+          old = 'CODE_SIGN_IDENTITY="" build'
+          new = 'CODE_SIGN_IDENTITY="" CLANG_ENABLE_EXPLICIT_MODULES=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO build'
+          assert old in s
+          p.write_text(s.replace(old, new, 1))
+          print('Explicit modules disabled for package build')
+          PYEOF
+          grep -n 'EXPLICIT_MODULES' ios/scripts/package_ipa.sh
           zsh ios/scripts/package_ipa.sh
     artifacts:
       - Monolith-TV.ipa
