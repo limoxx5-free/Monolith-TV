@@ -44,7 +44,7 @@ python3 - <<'PYEOF'
 import pathlib
 p=pathlib.Path('ios/scripts/package_ipa.sh')
 s=p.read_text()
-s=s.replace('CODE_SIGNING_ALLOWED=NO', 'CLANG_ENABLE_EXPLICIT_MODULES=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO SUPPORTS_MACCATALYST=NO OTHER_CFLAGS="-I$BUILD_DIR/shim" CODE_SIGNING_ALLOWED=NO')
+s=s.replace("CODE_SIGNING_ALLOWED=NO", "CLANG_ENABLE_EXPLICIT_MODULES=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO SUPPORTS_MACCATALYST=NO HEADER_SEARCH_PATHS='$(inherited) $BUILD_DIR/shim' OTHER_CFLAGS='$(inherited) -I$BUILD_DIR/shim' OTHER_SWIFT_FLAGS='$(inherited) -Xcc -I$BUILD_DIR/shim' CODE_SIGNING_ALLOWED=NO")
 s=s.replace('grep -E "error:|BUILD" "$DD.buildlog" | sort -u', 'grep -E "error:|BUILD" "$DD.buildlog" | sort -u; tail -n 120 "$DD.buildlog"')
 p.write_text(s)
 PYEOF
