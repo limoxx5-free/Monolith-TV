@@ -104,3 +104,40 @@ workflows:
           zsh ios/scripts/package_ipa.sh
     artifacts:
       - Monolith-TV.ipa
+  monolith-tv-diagnostic:
+    name: Monolith TV quick diagnostic
+    instance_type: mac_mini_m2
+    max_build_duration: 10
+    environment:
+      xcode: latest
+    scripts:
+      - name: Inspect SDK and compile Foundation imports
+        script: |
+          set -uo pipefail
+          rm -rf Henge Monolith-TV
+          unzip -q Monolith-TV-0.1-source.zip
+          mv Monolith-TV Henge
+          xcodebuild -version
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          echo "SDK=$SDK"
+          echo "--- NSURL.h first 40 lines ---"
+          sed -n '1,40p' "$SDK/System/Library/Frameworks/Foundation.framework/Headers/NSURL.h"
+          echo "--- NSURLHandle.h exists? ---"
+          ls -l "$SDK/System/Library/Frameworks/Foundation.framework/Headers/NSURLHandle.h" || true
+          cat > /tmp/foundation-test.m <<'EOF'
+          #import <Foundation/Foundation.h>
+          int main(void) { return 0; }
+          EOF
+          echo "--- plain Foundation import ---"
+          xcrun --sdk iphoneos clang -target arm64-apple-ios18.0 -isysroot "$SDK" -fsyntax-only /tmp/foundation-test.m
+          echo "plain_status=$?"
+          echo "--- modules Foundation import ---"
+          xcrun --sdk iphoneos clang -target arm64-apple-ios18.0 -isysroot "$SDK" -fmodules -fsyntax-only /tmp/foundation-test.m
+          echo "modules_status=$?"
+          echo "--- target macros ---"
+          xcrun --sdk iphoneos clang -target arm64-apple-ios18.0 -isysroot "$SDK" -x objective-c -dM -E - </dev/null | grep -E 'TARGET_OS|__MAC_OS|__IPHONE_OS|__OBJC__' | sort
+          echo "--- henge-tl-app.m syntax only ---"
+          xcrun --sdk iphoneos clang -target arm64-apple-ios18.0 -isysroot "$SDK" -fmodules \
+            -IHenge/core -IHenge/host -IHenge/devices -IHenge/ios/Henge/Native \
+            -fsyntax-only Henge/ios/Henge/Native/henge-tl-app.m
+          echo "henge_status=$?"
