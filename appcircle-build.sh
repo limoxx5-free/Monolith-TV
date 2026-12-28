@@ -38,15 +38,15 @@ make ios-lib
 export VPHONE_RESOURCES="$BUILD_DIR/vphone/.build/XcodeBundle/Build/Products/Debug/VPhone.bundle/Contents/Resources"
 export HENGE_IPA_OUT="$BUILD_DIR/Monolith-TV.ipa"
 export MONOLITH_REQUIRE_TV_RESOURCES=1
-mkdir -p "$BUILD_DIR/shim/Foundation"
-printf '#pragma once\n' > "$BUILD_DIR/shim/Foundation/NSURLHandle.h"
+mkdir -p "$BUILD_DIR/shim/Foundation.framework/Headers"
+printf '#pragma once\n' > "$BUILD_DIR/shim/Foundation.framework/Headers/NSURLHandle.h"
 export BUILD_DIR
 python3 - <<'PYEOF'
 import pathlib, os
 build_dir=os.environ['BUILD_DIR']
 p=pathlib.Path('ios/scripts/package_ipa.sh')
 s=p.read_text()
-s=s.replace("CODE_SIGNING_ALLOWED=NO", f"ENABLE_EXPLICIT_MODULES=NO CLANG_ENABLE_EXPLICIT_MODULES=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO SUPPORTS_MACCATALYST=NO HEADER_SEARCH_PATHS='$(inherited) {build_dir}/shim' OTHER_CFLAGS='$(inherited) -I{build_dir}/shim' OTHER_SWIFT_FLAGS='$(inherited) -Xcc -I{build_dir}/shim' CODE_SIGNING_ALLOWED=NO")
+s=s.replace("CODE_SIGNING_ALLOWED=NO", f"ENABLE_EXPLICIT_MODULES=NO CLANG_ENABLE_EXPLICIT_MODULES=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO SUPPORTS_MACCATALYST=NO FRAMEWORK_SEARCH_PATHS='$(inherited) {build_dir}/shim' OTHER_CFLAGS='$(inherited) -iframework {build_dir}/shim' OTHER_SWIFT_FLAGS='$(inherited) -Xcc -iframework -Xcc {build_dir}/shim' CODE_SIGNING_ALLOWED=NO")
 s=s.replace('grep -E "error:|BUILD" "$DD.buildlog" | sort -u', 'grep -E "error:|BUILD" "$DD.buildlog" | sort -u; tail -n 120 "$DD.buildlog"')
 p.write_text(s)
 PYEOF
