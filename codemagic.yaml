@@ -150,3 +150,15 @@ workflows:
           xcodebuild -project Henge/ios/Henge.xcodeproj -target Henge -configuration Release -sdk iphoneos -showBuildSettings | grep -E 'SUPPORTS_MACCATALYST|DERIVE_MACCATALYST|SDKROOT|IPHONEOS_DEPLOYMENT_TARGET|TARGETED_DEVICE_FAMILY|CLANG_ENABLE_MODULES|CLANG_ENABLE_EXPLICIT_MODULES|SWIFT_ENABLE_EXPLICIT_MODULES|GCC_PREPROCESSOR_DEFINITIONS|OTHER_CFLAGS|OTHER_CPLUSPLUSFLAGS|EFFECTIVE_PLATFORM_NAME|LLVM_TARGET_TRIPLE|SWIFT_TARGET_TRIPLE|PLATFORM_NAME|SDK_VARIANT|IS_MACCATALYST' | sort -u
           echo "--- xcodebuild dry-run compile command ---"
           xcodebuild -project Henge/ios/Henge.xcodeproj -scheme Henge -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -dry-run build 2>&1 | grep -A2 -B2 'henge-tl-app' | head -80 || true
+          echo "--- real Xcode compile test (link may fail on missing prebuilt libs) ---"
+          mkdir -p Henge/build Henge/ios/deps/StikJIT.xcframework/ios-arm64/StikJIT.framework
+          touch Henge/build/henge-agent.gz Henge/build/tl-samples.dmg
+          printf '#!/bin/sh\nexit 0\n' > Henge/tools/build_ios_restore.sh
+          chmod +x Henge/tools/build_ios_restore.sh
+          mkdir -p /tmp/fakebin
+          printf '#!/bin/sh\nexit 0\n' > /tmp/fakebin/make
+          chmod +x /tmp/fakebin/make
+          set +e
+          PATH="/tmp/fakebin:$PATH" xcodebuild -project Henge/ios/Henge.xcodeproj -scheme Henge -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath /tmp/HengeDerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > /tmp/xcode-compile.log 2>&1
+          echo "xcode_compile_status=$?"
+          grep -E 'NSURLHandle|error:|BUILD' /tmp/xcode-compile.log | sort -u | head -50
