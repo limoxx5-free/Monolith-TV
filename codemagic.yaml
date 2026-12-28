@@ -1,0 +1,100 @@
+workflows:
+  monolith-tv-ipa:
+    name: Build Monolith TV IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      vars:
+        SWIFT_JOBS: "4"
+    cache:
+      cache_paths:
+        - $CM_BUILD_DIR/Husk/third_party/build
+        - $CM_BUILD_DIR/Husk/build
+    scripts:
+      - name: Extract Monolith-TV source
+        script: |
+          set -euo pipefail
+          rm -rf Henge Monolith-TV
+          unzip -q Monolith-TV-0.1-source.zip
+          mv Monolith-TV Henge
+          xcodebuild -version
+      - name: Check out Husk and matching VPhone
+        script: |
+          set -euo pipefail
+          rm -rf Husk vphone
+          git clone --depth 1 https://github.com/Leviidev/Husk.git Husk
+          git clone https://github.com/Lakr233/vphone-cli.git vphone
+          git -C vphone checkout d1c36fa89e09edab046482b6e88241f1f7288099
+      - name: Run Apple TV install-profile tests
+        script: |
+          set -euo pipefail
+          cd Henge
+          swiftc ios/Henge/TVOSInstallProfile.swift tests/test_tvos_install_profile.swift -o "$TMPDIR/tvos-profile-test"
+          "$TMPDIR/tvos-profile-test"
+          python3 tests/test_tvos_source.py
+      - name: Build matching VPhone guest resources
+        script: |
+          set -euo pipefail
+          cd vphone
+          mkdir -p .build
+          xcodebuild -workspace VPhone.xcworkspace -scheme VPhone -configuration Debug \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/XcodeBundle -jobs 4 build
+          zsh VPhoneExecutable/VPhoneVirtualization/Build/ValidateBundle.sh .build/XcodeBundle/Build/Products/Debug/VPhone.bundle
+      - name: Install build tools
+        script: |
+          set -euo pipefail
+          brew install xcodegen meson ninja pkg-config
+          rustup target add aarch64-apple-ios || {
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+            source "$HOME/.cargo/env"
+            rustup target add aarch64-apple-ios
+          }
+      - name: Fetch Husk third-party sources
+        script: |
+          set -euo pipefail
+          cd Husk
+          bash scripts/fetch_sources.sh
+      - name: Build iOS libraries Henge needs
+        script: |
+          set -euo pipefail
+          cd Husk
+          bash scripts/build_ios.sh libffi glib libslirp
+      - name: Build Husk on-device pairing library
+        script: |
+          set -euo pipefail
+          cd Husk
+          bash scripts/build_rppairing_ios.sh
+      - name: Copy prebuilt deps into Henge
+        script: |
+          set -euo pipefail
+          export HUSK="$CM_BUILD_DIR/Husk"
+          export IOS_DEPS="$CM_BUILD_DIR/Husk/build/ios-arm64/sysroot"
+          cd Henge
+          zsh ios/scripts/fetch_deps.sh
+      - name: Build restore stack
+        script: |
+          set -euo pipefail
+          export HUSK="$CM_BUILD_DIR/Husk"
+          export IOS_DEPS="$CM_BUILD_DIR/Husk/build/ios-arm64/sysroot"
+          cd Henge
+          zsh tools/build_ios_restore.sh
+      - name: Build engine
+        script: |
+          set -euo pipefail
+          export HUSK="$CM_BUILD_DIR/Husk"
+          export IOS_DEPS="$CM_BUILD_DIR/Husk/build/ios-arm64/sysroot"
+          cd Henge
+          make ios-lib
+      - name: Package Monolith-TV.ipa
+        script: |
+          set -euo pipefail
+          export HUSK="$CM_BUILD_DIR/Husk"
+          export IOS_DEPS="$CM_BUILD_DIR/Husk/build/ios-arm64/sysroot"
+          export VPHONE_RESOURCES="$CM_BUILD_DIR/vphone/.build/XcodeBundle/Build/Products/Debug/VPhone.bundle/Contents/Resources"
+          export HENGE_IPA_OUT="$CM_BUILD_DIR/Monolith-TV.ipa"
+          export MONOLITH_REQUIRE_TV_RESOURCES="1"
+          cd Henge
+          zsh ios/scripts/package_ipa.sh
+    artifacts:
+      - Monolith-TV.ipa
